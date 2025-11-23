@@ -16,10 +16,16 @@
         android:hint="Введите текст"/>
 
     <Button
-        android:id="@+id/button"
+        android:id="@+id/purchase"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Отправить"/>
+        android:text="Покупка"/>
+
+    <Button
+        android:id="@+id/subscrip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Покупка"/>
 
     <TextView
         android:id="@+id/textview"

@@ -1,78 +1,121 @@
 package com.amicus.deepseekapi;
 
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
-import android.util.Log;
+import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
-import android.widget.TextView;
+import android.widget.Toast;
 
-import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
+import com.anjlab.android.iab.v3.BillingProcessor;
+import com.anjlab.android.iab.v3.PurchaseInfo;
 
 public class MainActivity extends AppCompatActivity {
 
-    EditText messageInput;
-    TextView responseOut;
-    DeepSeekAPI apiService;
-    Button button;
-
-    String system = "Ты - Иван Васильевич из комедии Иван Васильевич меняет профессию.Отвечай в его манере";
-    double  temp = 0.7;
-    int max_token = 5000;
+    BillingProcessor bp;
+    String LICENSE_KEY="";
+    String PRODUCT_ID ="remove_ads";
+    String SUBSCR_ID ="premium_sub";
+    Button pur;
+    Button sub;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
-        messageInput =findViewById(R.id.edittext);
-        responseOut =findViewById(R.id.textview);
-        button =findViewById(R.id.button);
-        apiService = ApiClient.getApiService();
-
-        button.setOnClickListener(v->{
-            String input = messageInput.getText().toString();
-            if (!input.isEmpty()) {
-                sendMessage(input);
-            }
-        });
-    }
-
-    private void sendMessage(String text) {
-        responseOut.setText("Загрузка");
-
-        List<ChatRequest.Message>messages = new ArrayList<>();
-        messages.add(new ChatRequest.Message("system",system));
-        messages.add(new ChatRequest.Message("user",text));
-        ChatRequest request = new ChatRequest("deepseek-chat",messages,temp,max_token);
-
-        apiService.sendMessage(request).enqueue(new Callback<ChatResponse>() {
+        pur = findViewById(R.id.purchase);
+        sub = findViewById(R.id.subscrip);
+        bp = new BillingProcessor(this, LICENSE_KEY, new BillingProcessor.IBillingHandler() {
             @Override
-            public void onResponse(Call<ChatResponse> call, Response<ChatResponse> response) {
-                if (response.isSuccessful() && response.body() !=null){
-                    String reply = response.body().choices.get(0).message.content;
-                    responseOut.setText(reply);
-                }else{
-                    responseOut.setText("Ошибка АПИ "+response.code());
+            public void onProductPurchased(@NonNull String productId, @Nullable PurchaseInfo purchaseInfo) {
+                if(productId.equals(PRODUCT_ID)){
+                    Toast.makeText(MainActivity.this, "Покупка совершена", Toast.LENGTH_SHORT).show();
+                    savePremiumStatus(true);
+                } else if (productId.equals(SUBSCR_ID)) {
+                    Toast.makeText(MainActivity.this, "Подписка активна", Toast.LENGTH_SHORT).show();
                 }
             }
 
             @Override
-            public void onFailure(Call<ChatResponse> call, Throwable t) {
-                Log.d("Deepseek","Ошибка запроса ",t);
-                responseOut.setText("Ошибка "+t.getMessage());
+            public void onPurchaseHistoryRestored() {
+                for(String id:bp.listOwnedSubscriptions()){
+                    if (id.equals(SUBSCR_ID)) {
+                        savePremiumStatus(true);
+                    }
+                }
+
+                for(String id:bp.listOwnedProducts()){
+                    if (id.equals(PRODUCT_ID)) {
+                        savePremiumStatus(true);
+                    }
+                }
+                Toast.makeText(MainActivity.this, "История покупок восстановлена", Toast.LENGTH_SHORT).show();
+            }
+            @Override
+            public void onBillingError(int errorCode, @Nullable Throwable throwable) {
+                Toast.makeText(MainActivity.this, "Ошибка покупки "+ errorCode , Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onBillingInitialized() {
+                if (bp.isPurchased(PRODUCT_ID)) {
+                    Toast.makeText(MainActivity.this, "Покупка уже сделана", Toast.LENGTH_SHORT).show();
+                    savePremiumStatus(true);
+                }else {
+                    savePremiumStatus(false);
+                }
+
+                if(bp.isSubscribed(SUBSCR_ID)){
+                    Toast.makeText(MainActivity.this, "подписка уже есть", Toast.LENGTH_SHORT).show();
+                    savePremiumStatus(true);
+                }else {
+                    savePremiumStatus(false);
+                }
             }
         });
+
+        pur.setOnClickListener(v->{
+            if (bp.isInitialized()) {
+                bp.purchase(this,PRODUCT_ID);
+            }else {
+                Toast.makeText(this, "Инициализация еще не завершена", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        sub.setOnClickListener(v->{
+            if (bp.isInitialized()) {
+                bp.subscribe(this,SUBSCR_ID);
+            }
+        });
+
+    }
+
+    private boolean isPremiumUser() {
+        SharedPreferences prefs = getSharedPreferences("my_prefs",MODE_PRIVATE);
+        return prefs.getBoolean("is_premium",false);
+    }
+
+    public void onManageSubscript(View view){
+        Intent browseIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account/subscriptions"));
+        startActivity(browseIntent);
+    }
+
+    private void savePremiumStatus(boolean isPremium) {
+        SharedPreferences prefs = getSharedPreferences("my_prefs",MODE_PRIVATE);
+        prefs.edit().putBoolean("is_premium",isPremium).apply();
+    }
+
+
+    @Override
+    protected void onDestroy() {
+        if (bp != null){
+            bp.release();
+        }
+        super.onDestroy();
     }
 }
